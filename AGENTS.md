@@ -19,7 +19,9 @@
 
 ## BDO_Alert(DB) 연동 메모
 
-- 쿠폰·이벤트·우두머리 시간표는 BDO_Alert의 Supabase에도 저장된다. 구조·환경변수·운영 정본은 BDO_Alert 저장소의 `docs/ARCHITECTURE.md`.
+- 작업은 세 영역으로 나눈다(2026-12-14 사용자 결정): **기능 개발**은 이 저장소(README·`beta/UPDATE.md`), **DB 관리**와 **배포 관리**는 BDO_Alert 저장소의 공용 정본을 따른다.
+  - DB(공용 Supabase — 테이블 지도·키 규칙·스키마 변경 절차): BDO_Alert `docs/db/overview.md`. 스키마 정본은 BDO_Alert `supabase/schema.sql`.
+  - 배포(두 앱의 배포 경로·GAS/Vercel 크론·시크릿 위치): BDO_Alert `docs/deploy/overview.md`. 전체 구조·환경변수: BDO_Alert `docs/design/overview.md`.
 - `plugins/blackdesert.js`는 `plugins/blackdesert/*.js` 조각을 이어 붙인 **빌드 결과물**이다 — 직접 고치지 말고 조각을 고친 뒤 `node src/build.js`(또는 `--plugins`)를 실행한다 (설명: `plugins/blackdesert/README.md`).
 - v4.3.2 부터 userscript 는 `bdo-alert.vercel.app/data/*.json`만 읽는다. 쿠폰·이벤트 크롤러(`crawl-*` 워크플로우·스크립트)와 `coupons.json`/`events.json` 은 삭제했다. v4.3.3 부터 `bosses.json` 도 삭제했다 — 우두머리 시간표는 Supabase 가 유일한 저장소이고 OCR(`update-boss-schedule.js`)이 `bdo_sync_bosses` RPC 로 직접 기록한다(이전 시간표는 RPC `bdo_bosses_json` → 실패 시 공개 `/data/bosses.json`).
 - `scripts/update-boss-schedule.js`의 `syncDb()`: 시간표 갱신 시 Supabase RPC `bdo_sync_bosses`에도 기록(시크릿 `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` 없으면 건너뜀, 실패해도 커밋은 계속). `sb_` 새 방식 키는 `apikey` 헤더로만 보낸다.
