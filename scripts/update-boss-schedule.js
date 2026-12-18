@@ -619,9 +619,11 @@ async function main() {
     if (headerMissing.length >= 3) flags.push(msg + ' — 표 구조가 바뀌었을 수 있음');
     else { console.log(msg); note(msg); }
   }
+  const unreadNew = []; // 기존값 없는 칸인데 글자가 있음 → 기존과 "같아 보여도" 2차 재확인에 넣는다 (아래 4)
   for (const u of ocr.unread || []) {
     const key = u.time + '|' + DAY_NO[u.day];
     if (prevMap.has(key) && prevMap.get(key).length) continue; // 기존값 있음 → 2차 재확인이 재판독, 실패 시 아래에서 플래그
+    if (DAY_NO[u.day] !== undefined) unreadNew.push({ time: u.time, dayNo: DAY_NO[u.day], day: u.day });
     flags.push('이미지에 글자가 있으나 인식 실패: ' + u.time + ' ' + u.day
       + (u.line > 1 ? ' ' + u.line + '줄' : '') + (u.raw ? ' (원본 "' + u.raw + '")' : '') + ' — 사람이 확인 필요');
   }
@@ -633,6 +635,15 @@ async function main() {
   if (fatal) emitFatal([fatal].concat(flags), schedule, imageUrl, modified);
   // ---- 4) 기존과 달라진 칸만 2차 재확인 (다른 판독기)
   const changedCells = diffCells(old.schedule, schedule);
+  // 1차가 못 읽었고 기존값도 비어 있는 칸은 diff에 안 잡혀 2차 재확인을 건너뛰고 빈칸으로 남았다
+  // (2026-12-18: 18:00 화 "선물 상자" 누락). 잉크가 있는 칸이므로 2차 재확인 대상에 추가한다.
+  for (const u of unreadNew) {
+    if (changedCells.some((c) => c.time === u.time && c.dayNo === u.dayNo)) continue;
+    const cur = cellMap(schedule).get(u.time + '|' + u.dayNo) || [];
+    if (cur.length) continue; // 같은 칸 다른 줄은 읽힘 → 기존 규칙대로
+    changedCells.push({ time: u.time, dayNo: u.dayNo, day: DAY_NAMES[u.dayNo], was: [], now: [] });
+  }
+  changedCells.sort((x, y) => x.time.localeCompare(y.time) || x.dayNo - y.dayNo);
   let finalSchedule = schedule;
   let usedVia = null;
   if (changedCells.length) {
