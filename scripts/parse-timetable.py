@@ -37,9 +37,15 @@ from rapidocr import RapidOCR, OCRVersion, ModelType
 WIKI_URL_DEFAULT = "https://www.kr.playblackdesert.com/ko-kr/Wiki?wikiNo=167"
 DAYS = ["월", "화", "수", "목", "금", "토", "일"]  # 이미지 열 순서
 TIME_RE = re.compile(r"^\d{1,2}:\d{2}$")
-# 사전에 없는 "완전히 새 이름" 통과 판정용 (예: 신규 우두머리 "타르가르고").
-# 순수 한글 2~12자리만 허용 → 숫자·깨진 글자·영문 조각 등 OCR 잡티는 걸러낸다.
-NAME_RE = re.compile(r"^[가-힣]{2,12}$")
+# 사전에 없는 "완전히 새 이름" 통과 판정용 (예: 신규 우두머리 "타르가르고", 이벤트 "선물 상자").
+# 한글 낱말 1~3개(띄어쓰기 한 칸), 띄어쓰기 뺀 글자 수 2~12자만 허용
+# → 숫자·깨진 글자·영문 조각 등 OCR 잡티는 걸러낸다.
+NAME_RE = re.compile(r"^[가-힣]+(?: [가-힣]+){0,2}$")
+NAME_LEN = (2, 12)
+# 위키 목차(보스 목록)에는 없지만 시간표 칸에 나오는 이름 (2026-12-16 개편: 선물 상자)
+EXTRA_NAMES = ["선물 상자"]
+MERGE_DX = 60        # 같은 칸 한 줄에서 띄어쓰기로 갈라진 토큰을 합칠 최대 x 간격 (같은 열일 때만)
+MERGE_DY = 6         # 같은 줄로 볼 최대 y 차이
 CELL_X_PAD = 50      # 열 중심 좌우 (열 간격 104px 기준)
 INK_MIN = 6          # 이 픽셀 수 이상이면 "글자가 있음"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -64,8 +70,58 @@ def fetch_vocab(wiki_url):
         parts = b.split()
         if len(parts) > 1:
             vocab.add(parts[-1])
+    vocab.update(EXTRA_NAMES)
     vocab.update(DAYS + ["출현시간"])
     return bosses, sorted(vocab)
+
+
+def norm_text(txt):
+    """OCR 문자열의 공백 정리 (앞뒤 제거·연속 공백 1칸)."""
+    return " ".join(str(txt).split())
+
+
+def is_new_name(txt):
+    if not NAME_RE.match(txt):
+        return False
+    n = len(txt.replace(" ", ""))
+    return NAME_LEN[0] <= n <= NAME_LEN[1]
+
+
+def merge_tokens(toks, cols, dx=MERGE_DX, dy=MERGE_DY):
+    """띄어쓰기 때문에 "선물" "상자" 처럼 둘로 갈라진 토큰을 한 토큰으로 합친다.
+    같은 줄(y 차이 dy 이하)·같은 열(가장 가까운 열 중심이 같음)에서 x 간격이 dx 이하인 이웃 토큰만 합친다.
+    시각 토큰(HH:MM)은 건드리지 않는다."""
+    col = lambda t: min(range(len(cols)), key=lambda k: abs(cols[k] - t["x"]))
+    keep = [t for t in toks if TIME_RE.match(t["raw"])]
+    rest = sorted((t for t in toks if not TIME_RE.match(t["raw"])), key=lambda t: (t["y"], t["x"]))
+    lines = []
+    for t in rest:
+        for ln in lines:
+            if abs(ln[0]["y"] - t["y"]) <= dy:
+                ln.append(t)
+                break
+        else:
+            lines.append([t])
+    out = []
+    for ln in lines:
+        ln.sort(key=lambda t: t["x"])
+        cur = [ln[0]]
+        for t in ln[1:]:
+            if t["x"] - cur[-1]["x"] <= dx and col(t) == col(cur[-1]):
+                cur.append(t)
+            else:
+                out.append(_join(cur))
+                cur = [t]
+        out.append(_join(cur))
+    return keep + out
+
+
+def _join(group):
+    if len(group) == 1:
+        return group[0]
+    return {"x": int(np.mean([g["x"] for g in group])), "y": int(np.mean([g["y"] for g in group])),
+            "raw": " ".join(norm_text(g["raw"]) for g in group),
+            "score": float(min(g["score"] for g in group))}
 
 
 def lev(a, b):
@@ -84,10 +140,17 @@ def lev(a, b):
 
 
 def make_accept(vocab):
-    """사전 통과 판정. 정확 일치 / 편집거리 1 고유 교정 / 완전히 새 이름 허용."""
+    """사전 통과 판정. 정확 일치(띄어쓰기 무시) / 편집거리 1 고유 교정 / 완전히 새 이름 허용."""
+    nospace = {}
+    for v in vocab:
+        nospace.setdefault(v.replace(" ", ""), v)
+
     def accept(txt):
+        txt = norm_text(txt)
         if txt in vocab:
             return True, txt
+        if txt.replace(" ", "") in nospace:      # "선물상자" / "선물 상자" → 사전 표기
+            return True, nospace[txt.replace(" ", "")]
         best, bd, cnt = None, 99, 0
         for v in vocab:
             d = lev(txt, v)
@@ -103,7 +166,7 @@ def make_accept(vocab):
             return False, txt
         # 사전에 없는 "완전히 새 이름"(예: 신규 우두머리 타르가르고) → 오판으로 버리지 않고
         # 그대로 통과시킨다. 갱신이 멈추지 않도록 하고, 틀린 값은 사람이 나중에 고친다.
-        if NAME_RE.match(txt):
+        if is_new_name(txt):
             return True, txt
         return False, txt
     return accept
@@ -238,16 +301,17 @@ def parse_all(args):
     os.makedirs(work, exist_ok=True)
 
     first = ocr_of(engine(args.image))
+    cols = build_cols(first)          # 열 좌표는 낱말 토큰으로 먼저 잡는다 (같은 칸 낱말은 한 군집)
+    first = merge_tokens(first, cols)
     rows = build_rows(first)
 
     # 모든 행을 가로 밴드로 1회 재인식 (줄 좌표 보완 + 빈칸 채우기를 겸용)
     for ri, r in enumerate(rows):
-        got = band_tokens(im, engine, r["ty"] - 26, r["ty"] + 36, work, str(ri))
+        got = merge_tokens(band_tokens(im, engine, r["ty"] - 26, r["ty"] + 36, work, str(ri)), cols)
         r["band"] = [g for g in got if not TIME_RE.match(g["raw"]) and g["x"] > 110]
         ys = r["p1ys"] + [g["y"] for g in r["band"]]
         r["lines"] = cluster_lines(ys) if ys else [r["ty"] - 11.0, r["ty"] + 9.0]
 
-    cols = build_cols(first)
     conflicts = []
 
     def to_cell(y, x):
@@ -449,6 +513,8 @@ def parse_recheck(args):
             upper, lower = line_bounds(r["lines"], li)
             box = (cols[ci] - CELL_X_PAD + 3, upper + 1, cols[ci] + CELL_X_PAD - 3, lower - 1)
             got = ocr_of(engine(save_crop(im, box, 4, os.path.join(work, "cell.png"))))
+            if len(got) > 1:  # 셀 한 줄 크롭 = 한 이름 → 띄어쓰기로 갈라졌으면 합친 값을 먼저 본다
+                got = [_join(sorted(got, key=lambda g: g["x"]))] + got
             for g in got:
                 ok, fixed = accept(g["raw"])
                 if ok and fixed not in found:
@@ -456,8 +522,8 @@ def parse_recheck(args):
                     raw, src = g["raw"], "cell"
         # (2) 행 밴드 보완
         if not found:
-            got = band_tokens(im, engine, min(r["lines"]) - 24, max(r["lines"]) + 24,
-                              work, "rc")
+            got = merge_tokens(band_tokens(im, engine, min(r["lines"]) - 24, max(r["lines"]) + 24,
+                                           work, "rc"), cols)
             for g in got:
                 if TIME_RE.match(g["raw"]):
                     continue
