@@ -16,7 +16,12 @@ name: check-boss-schedule
 # 시간표의 유일한 저장소는 Supabase 이다 (v4.3.3~ bosses.json 없음). 앱·봇은 bdo-alert.vercel.app/data/bosses.json 으로 읽는다.
 # 시크릿 SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY 는 필수다 (없으면 실패).
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '위키 이미지가 그대로여도 다시 판독 (OCR 수정 후 재판독용)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -50,7 +55,7 @@ jobs:
           # 필수 — 시간표 저장소(Supabase). 새 방식 sb_secret_… 키는 서버 전용!
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: node scripts/update-boss-schedule.js
+        run: node scripts/update-boss-schedule.js ${{ inputs.force && '--force' || '' }}
       - name: 판독 요약 로그
         if: always()
         env:
