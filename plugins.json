@@ -12,7 +12,10 @@
       "name": "검은사막",
       "url": "https://raw.githubusercontent.com/Dark1004-K/Chzzk_Alert/main/plugins/blackdesert.js",
       "on": true,
-      "requireCategory": ["검은사막", "BlackDesert"],
+      "requireCategory": [
+        "검은사막",
+        "BlackDesert"
+      ],
       "companion": {
         "label": "실시간 검색 브릿지",
         "url": "https://raw.githubusercontent.com/Dark1004-K/Chzzk_Alert/main/beta/chzzk_bridge.beta.user.js",
@@ -63,7 +66,8 @@
             "라우라우",
             "벨",
             "무라카",
-            "귄트"
+            "귄트",
+            "선물 상자"
           ],
           "default": [
             "크자카",
@@ -79,7 +83,8 @@
             "라우라우",
             "벨",
             "무라카",
-            "귄트"
+            "귄트",
+            "선물 상자"
           ],
           "groups": [
             [
@@ -100,7 +105,8 @@
               "라우라우",
               "벨",
               "무라카",
-              "귄트"
+              "귄트",
+              "선물 상자"
             ]
           ],
           "parent": "bossAlert",
